@@ -12,6 +12,6 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["index.ts", "preprocessors/**/*.ts", "rules/**/*.ts"],
+  "include": ["index.ts", "decorators/**/*.ts", "preprocessors/**/*.ts", "rules/**/*.ts"],
   "exclude": ["**/*.test.ts"]
 }

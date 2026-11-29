@@ -1,7 +1,8 @@
-import type { Oas3Preprocessor } from "@redocly/openapi-core";
+import type { Oas3Decorator, Oas3Preprocessor } from "@redocly/openapi-core";
 import { type ExpectedOperationId } from "./rules/operation-id-naming.ts";
 export type { ExpectedOperationId } from "./rules/operation-id-naming.ts";
 export declare const preprocessors: Record<string, Oas3Preprocessor>;
+export declare const decorators: Record<string, Oas3Decorator>;
 /**
  * パスと HTTP メソッドから期待される operationId を算出する。
  *
@@ -19,6 +20,9 @@ export declare const createPlugin: (options?: PluginOptions) => () => {
     id: string;
     preprocessors: {
         oas3: Record<string, Oas3Preprocessor>;
+    };
+    decorators: {
+        oas3: Record<string, Oas3Decorator>;
     };
     rules: {
         oas3: {
@@ -39,6 +43,9 @@ declare const _default: () => {
     id: string;
     preprocessors: {
         oas3: Record<string, Oas3Preprocessor>;
+    };
+    decorators: {
+        oas3: Record<string, Oas3Decorator>;
     };
     rules: {
         oas3: {

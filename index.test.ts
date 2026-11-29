@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { bundle, createConfig, lint } from "@redocly/openapi-core";
 
-import plugin, { createPlugin, expectedOperationId, preprocessors } from "./index.ts";
+import plugin, { createPlugin, decorators, expectedOperationId, preprocessors } from "./index.ts";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "test/fixtures");
 const inlineFixtures = join(fixtures, "inline-examples");
@@ -482,6 +482,8 @@ test("createPlugin は既定の規約で operation-id-naming・description-file-
     "schema-file-naming",
   ]);
   assert.deepEqual(Object.keys(p.preprocessors.oas3), ["inline-examples"]);
+  assert.deepEqual(Object.keys(p.decorators.oas3), ["mermaid-svg"]);
+  assert.deepEqual(Object.keys(decorators), ["mermaid-svg"]);
 });
 
 test("createPlugin は id を差し替えられる", () => {

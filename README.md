@@ -1,17 +1,18 @@
 # redocly-plugins
 
-Redocly CLI (`@redocly/openapi-core`) の preprocessor と rule をまとめた plugin (`@ansanloms/redocly-plugins`)。
+Redocly CLI (`@redocly/openapi-core`) の preprocessor・decorator・rule をまとめた plugin (`@ansanloms/redocly-plugins`)。
 
 npm には publish せず、GitHub のタグを git 依存で参照する。
 
 ## 構成
 
 plugin id は `ansanloms`。`redocly.yaml` では `ansanloms/<名前>` で参照する。
-preprocessor も rule も、`redocly.yaml` で有効化したものだけが動く。
+preprocessor・decorator・rule は、`redocly.yaml` で有効化したものだけが動く。
 
 | 種別         | 名前                                                                               |
 | ------------ | ---------------------------------------------------------------------------------- |
 | preprocessor | [`inline-examples`](./docs/preprocessors/inline-examples.md)                       |
+| decorator    | [`mermaid-svg`](./docs/decorators/mermaid-svg.md)                                  |
 | rule         | [`operation-id-naming`](./docs/rules/operation-id-naming.md)                       |
 | rule         | [`description-file-naming`](./docs/rules/description-file-naming.md)               |
 | rule         | [`schema-description`](./docs/rules/schema-description.md)                         |
@@ -55,9 +56,9 @@ rules:
   ansanloms/schema-file-naming: error
 ```
 
-## rule と preprocessor
+## rule・preprocessor・decorator
 
-各 rule の検査内容・オプション・違反例と適合例は [rule 一覧](./docs/rules/README.md)にまとめている。preprocessor `inline-examples` は [docs/preprocessors/inline-examples.md](./docs/preprocessors/inline-examples.md) を参照。
+各 rule の検査内容・オプション・違反例と適合例は [rule 一覧](./docs/rules/README.md)にまとめている。preprocessor `inline-examples` は [docs/preprocessors/inline-examples.md](./docs/preprocessors/inline-examples.md)、decorator `mermaid-svg` は [docs/decorators/mermaid-svg.md](./docs/decorators/mermaid-svg.md) を参照。decorator は bundle にも掛かるので、ルートの `redocly.yaml` では有効にせず、`build-docs` 用の設定で有効にする。
 
 ## operationId の規約を差し替える
 

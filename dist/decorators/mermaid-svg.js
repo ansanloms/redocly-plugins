@@ -1,84 +1,57 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { PeleError, render } from "pele";
-const OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-/**
- * 1 行ぶんの文字列が開始フェンスなら、フェンスの文字・個数と info string を返す。
- * バッククォートのフェンスは info string にバッククォートを含められない (インラインコードと区別するため)。
- */
-const parseOpen = (line) => {
-    const m = OPEN.exec(line);
-    if (m === null) {
-        return undefined;
+/** mdast の木を辿り、`mermaid` の info string を持つ code ノードを文書順に集める。 */
+const collectFences = (node, out) => {
+    if (node.type === "code") {
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        if (node.lang === "mermaid" && start !== undefined && end !== undefined) {
+            out.push({ start, end, value: node.value ?? "" });
+        }
+        return;
     }
-    const fence = m[1];
-    const info = m[2].trim();
-    if (fence[0] === "`" && info.includes("`")) {
-        return undefined;
+    for (const child of node.children ?? []) {
+        collectFences(child, out);
     }
-    return { char: fence[0], length: fence.length, info };
 };
 /**
- * 置換できない位置 (引用ブロック内、または先頭の空白が 4 字以上) にある mermaid の開始行かを返す。
- * 通常の置換対象 (`parseOpen` が受ける行) は含まない。
+ * 閉じフェンス行のコンテナプレフィックス (引用なら `>`、リストなら空) を返す。
+ * 閉じフェンス行の行頭からフェンス文字の直前までの文字列から、末尾の空白を落としたもの。
  */
-const isUnsupportedMermaidOpen = (line) => {
-    const m = /^[ \t]*(?:>[ \t]?)*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (m === null) {
-        return false;
-    }
-    const info = m[2].trim();
-    if (m[1][0] === "`" && info.includes("`")) {
-        return false;
-    }
-    return /^mermaid(\s|$)/.test(info);
+const closingPrefix = (text, end) => {
+    const lineStart = text.lastIndexOf("\n", end - 1) + 1;
+    const m = /^([ \t>]*)(?:`{3,}|~{3,})[ \t]*$/.exec(text.slice(lineStart, end));
+    return m === null ? "" : m[1].replace(/[ \t]+$/, "");
 };
-const isClose = (line, char, length) => {
-    const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
-    return m !== null && m[1][0] === char && m[1].length >= length;
-};
-/** description の中の mermaid フェンスを、`render` の結果で置き換える。`render` が null を返した図は置換しない。 */
-const replaceFences = (text, convert, warnUnsupported) => {
-    const lines = text.split("\n");
-    const out = [];
-    let i = 0;
-    while (i < lines.length) {
-        const open = parseOpen(lines[i].replace(/\r$/, ""));
-        if (open === undefined) {
-            if (isUnsupportedMermaidOpen(lines[i].replace(/\r$/, ""))) {
-                warnUnsupported();
-            }
-            out.push(lines[i]);
-            i++;
+/**
+ * description を CommonMark として解析し、mermaid のフェンス付きコードブロックを `convert` の結果で置き換える。
+ * `convert` が null を返した図は置換しない。
+ */
+const replaceFences = (text, convert) => {
+    const fences = [];
+    collectFences(fromMarkdown(text), fences);
+    // 通し番号が文書順になるよう、変換は前から行い、差し替えだけ後ろから行う。
+    const converted = fences.map((fence) => ({
+        ...fence,
+        svg: convert(fence.value.replace(/\r/g, "")),
+    }));
+    let out = text;
+    // 後ろのノードから差し替え、前のノードの offset をずらさない。
+    for (const { start, end, svg } of converted.reverse()) {
+        if (svg === null) {
             continue;
         }
-        let end = -1;
-        for (let j = i + 1; j < lines.length; j++) {
-            if (isClose(lines[j].replace(/\r$/, ""), open.char, open.length)) {
-                end = j;
-                break;
-            }
+        // HTML ブロックの直後を空行にし、Redoc の markdown が div を HTML ブロックとして扱うようにする。
+        // 空行はコンテナのプレフィックスを付けて、後続行を引用やリスト項目に留める。
+        // 改行は閉じフェンスの直後に合わせる (CRLF の文書に LF を混ぜない)。
+        let tail = out.slice(end);
+        if (tail.length > 0) {
+            const nl = tail.startsWith("\r\n") ? "\r\n" : "\n";
+            tail = `${nl}${closingPrefix(text, end)}${tail}`;
         }
-        // 閉じられていないフェンスは文書の終わりまで続く。置換せず、残りもそのまま残す。
-        const stop = end === -1 ? lines.length : end + 1;
-        const svg = end !== -1 && /^mermaid(\s|$)/.test(open.info)
-            ? convert(lines
-                .slice(i + 1, end)
-                .map((l) => l.replace(/\r$/, ""))
-                .join("\n"))
-            : null;
-        if (svg === null) {
-            out.push(...lines.slice(i, stop));
-        }
-        else {
-            // 前後を空行にし、Redoc の markdown が HTML ブロックとして扱うようにする。
-            // リスト項目の中のフェンスは、div 行に開始フェンス行の先頭の空白を付けて項目に留める。
-            // 改行は開始フェンス行に合わせる (CRLF の文書に LF を混ぜない)。
-            const indent = /^[ \t]*/.exec(lines[i])[0];
-            const cr = lines[i].endsWith("\r") ? "\r" : "";
-            out.push(cr, `${indent}<div class="mermaid-svg">${svg}</div>${cr}`, cr);
-        }
-        i = stop;
+        out = `${out.slice(0, start)}<div class="mermaid-svg">${svg}</div>${tail}`;
     }
-    return out.join("\n");
+    return out;
 };
 /**
  * description の中の ```mermaid フェンスを、build 時に pele で SVG に置き換える。
@@ -105,7 +78,7 @@ export const MermaidSvg = () => {
             count++;
             try {
                 const { svg } = render(source, { idPrefix: `mermaid-${count}` });
-                return svg.replace(/\r?\n/g, "");
+                return svg.replace(/\r\n|\n|\r/g, " ");
             }
             catch (e) {
                 if (!(e instanceof PeleError)) {
@@ -114,8 +87,6 @@ export const MermaidSvg = () => {
                 process.stderr.write(`mermaid-svg: 図を SVG に変換できません (位置: ${location}、code: ${e.code})。${e.message}\n`);
                 return null;
             }
-        }, () => {
-            process.stderr.write(`mermaid-svg: この mermaid は変換対象外です (引用ブロック内、または先頭の空白が 4 字以上)。原文を残します (位置: ${location})\n`);
         });
     }
     // description を持つ OAS3 の型だけを対象にする。`any` だと Discriminator の mapping 等、

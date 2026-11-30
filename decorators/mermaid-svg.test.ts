@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { bundleFromString, createConfig } from "@redocly/openapi-core";
+import { fromMarkdown } from "mdast-util-from-markdown";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const base = join(root, "test/fixtures/mermaid-svg");
@@ -50,9 +51,9 @@ const captureStderr = async <T>(fn: () => Promise<T>): Promise<{ result: T; stde
   }
 };
 
-test("mermaid フェンスを、前後が空行の div に入れた 1 行の svg で置き換える", async () => {
+test("mermaid フェンスを、後ろが空行の div に入れた 1 行の svg で置き換える", async () => {
   const out = await decorate(`前\n\n${FLOW}\n\n後`);
-  const m = /^前\n\n\n<div class="mermaid-svg">(<svg[^\n]*<\/svg>)<\/div>\n\n\n後$/.exec(out);
+  const m = /^前\n\n<div class="mermaid-svg">(<svg[^\n]*<\/svg>)<\/div>\n\n\n後$/.exec(out);
   assert.notEqual(m, null, out);
   assert.ok(!m![1]!.includes("\n"));
   assert.ok(!out.includes("```"));
@@ -79,9 +80,12 @@ test("~~~ フェンスと先頭空白 3 個までのフェンスを置換する"
   assert.equal(await decorate(tooMuch), tooMuch);
 });
 
-test("閉じられていないフェンスは置換しない", async () => {
-  const text = "```mermaid\nflowchart LR\n  A --> B\n";
-  assert.equal(await decorate(text), text);
+test("閉じられていないフェンスは文書末尾まで 1 つのコードブロックとして扱い、図として不正なら原文を残して警告する", async () => {
+  const text = "```mermaid\nfoo bar\n";
+  const { result, stderr } = await captureStderr(() => decorate(text));
+  assert.equal(result, text);
+  assert.match(stderr, /^mermaid-svg: /);
+  assert.match(stderr, /root\.yaml#\/info/);
 });
 
 test("複数の図は title の id が図ごとに異なる", async () => {
@@ -105,7 +109,7 @@ test("$ref した md の description も置換する", async () => {
   const doc = await bundleDoc(
     `openapi: 3.1.0\ninfo: { title: t, version: "1", description: { $ref: ./desc.md } }\npaths: {}\n`,
   );
-  assert.match(doc.info.description, /^外部 md の説明。\n\n\n<div class="mermaid-svg"><svg/);
+  assert.match(doc.info.description, /^外部 md の説明。\n\n<div class="mermaid-svg"><svg/);
   assert.ok(!doc.info.description.includes("```"));
 });
 
@@ -184,21 +188,56 @@ components:
   }
 });
 
-test("リスト項目内のフェンスは、div 行が先頭の空白を保つ", async () => {
+test("リスト項目内のフェンスは、div 行が先頭の空白を保ち、後続行は項目に留まる", async () => {
   const bullet = await decorate(
     "- item\n\n  ```mermaid\n  flowchart LR\n    A --> B\n  ```\n\n  more text\n- item2",
   );
   assert.match(
     bullet,
-    /^- item\n\n\n {2}<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n\n {2}more text\n- item2$/,
+    /^- item\n\n {2}<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n\n {2}more text\n- item2$/,
   );
   const ordered = await decorate(
     "1. item\n\n   ```mermaid\n   flowchart LR\n     A --> B\n   ```\n\n   more\n2. item2",
   );
   assert.match(
     ordered,
-    /^1\. item\n\n\n {3}<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n\n {3}more\n2\. item2$/,
+    /^1\. item\n\n {3}<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n\n {3}more\n2\. item2$/,
   );
+});
+
+test("引用内のフェンスは置換され、後続行も引用に留まる", async () => {
+  const out = await decorate("> ```mermaid\n> flowchart LR\n>   A --> B\n> ```\n> after\n\n外");
+  assert.ok(!out.includes("```"), out);
+  const tree = fromMarkdown(out);
+  assert.equal(tree.children.length, 2, out);
+  const quote = tree.children[0]!;
+  assert.equal(quote.type, "blockquote");
+  const kids = (quote as any).children;
+  assert.deepEqual(
+    kids.map((n: any) => n.type),
+    ["html", "paragraph"],
+    out,
+  );
+  assert.match(kids[0].value, /^<div class="mermaid-svg"><svg/);
+  assert.equal(kids[1].children[0].value, "after");
+});
+
+test("4 字以上の入れ子リスト内のフェンスは置換され、後続行も同じ項目に留まる", async () => {
+  const out = await decorate(
+    "1. a\n   - b\n\n     ```mermaid\n     flowchart LR\n       A --> B\n     ```\n     after\n\n外",
+  );
+  assert.ok(!out.includes("```"), out);
+  const tree = fromMarkdown(out);
+  const outer = (tree.children[0] as any).children[0];
+  const inner = outer.children.find((n: any) => n.type === "list").children[0];
+  assert.deepEqual(
+    inner.children.map((n: any) => n.type),
+    ["paragraph", "html", "paragraph"],
+    out,
+  );
+  assert.match(inner.children[1].value, /^<div class="mermaid-svg"><svg/);
+  assert.equal(inner.children[2].children[0].value, "after");
+  assert.equal(tree.children[1]!.type, "paragraph");
 });
 
 test("CRLF の description は行末の \\r を除いて変換し、置換後も CRLF で揃える", async () => {
@@ -208,18 +247,14 @@ test("CRLF の description は行末の \\r を除いて変換し、置換後も
   assert.ok(!/[^\r]\n/.test(out), JSON.stringify(out));
   assert.ok(!/\r(?!\n)/.test(out), JSON.stringify(out));
   assert.ok(!/<svg[^>]*>[^]*\r[^]*<\/svg>/.test(out));
+  assert.match(out, /<\/div>\r\n\r\n\r\n後$/);
 });
 
-test("引用ブロック内と先頭空白 4 字以上の mermaid フェンスは、原文を残して位置付きで警告する", async () => {
-  const quoted = "> ```mermaid\n> flowchart LR\n>   A --> B\n> ```";
-  const deep = "    ```mermaid\n    flowchart LR\n    ```";
-  for (const text of [quoted, deep]) {
-    const { result, stderr } = await captureStderr(() => decorate(text));
-    assert.equal(result, text);
-    assert.match(stderr, /^mermaid-svg: .*変換対象外/);
-    assert.match(stderr, /root\.yaml#\/info/);
-    assert.equal(stderr.trim().split("\n").length, 1);
-  }
+test("最上位で 4 字インデントしたフェンスはインデント付きコードブロックなので、置換も警告もしない", async () => {
+  const text = "    ```mermaid\n    flowchart LR\n    ```";
+  const { result, stderr } = await captureStderr(() => decorate(text));
+  assert.equal(result, text);
+  assert.equal(stderr, "");
 });
 
 test("mermaid 以外のフェンスの中の mermaid 行は警告しない", async () => {
@@ -280,8 +315,26 @@ test("最上位の先頭空白 1〜3 字のフェンスは置換され、div 行
     );
     assert.match(
       out,
-      new RegExp(`^前\\n\\n\\n {${n}}<div class="mermaid-svg"><svg[^\\n]*</svg></div>\\n\\n\\n後$`),
+      new RegExp(`^前\\n\\n {${n}}<div class="mermaid-svg"><svg[^\\n]*</svg></div>\\n\\n\\n後$`),
       out,
     );
   }
+});
+
+test("accDescr の複数行は <desc> の中で語が連結しない", async () => {
+  const out = await decorate(
+    "```mermaid\nflowchart LR\n  accDescr {\n    line one\n    line two\n  }\n  A --> B\n```",
+  );
+  assert.ok(out.includes("<desc"), `<desc が出力に無い: ${out}`);
+  const m = /<desc[^>]*>([^]*?)<\/desc>/.exec(out);
+  assert.notEqual(m, null, out);
+  assert.ok(!m![1]!.includes("oneline"), m![1]);
+  assert.match(m![1]!, /line one\s+line two/);
+  const svg = /<svg[^]*<\/svg>/.exec(out);
+  assert.notEqual(svg, null, out);
+  assert.ok(!/[\r\n]/.test(svg![0]), "SVG 部分に改行が残っている");
+  const describedBy = /aria-describedby="([^"]+)"/.exec(out);
+  assert.notEqual(describedBy, null, out);
+  assert.match(describedBy![1]!, /^mermaid-\d+-desc$/);
+  assert.ok(out.includes(`<desc id="${describedBy![1]}"`), out);
 });

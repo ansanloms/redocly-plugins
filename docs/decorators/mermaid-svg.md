@@ -10,24 +10,27 @@ oas3 の description を持つノード (Info・Tag・ExternalDocs・Server・Se
 
 ### 置き換えるもの
 
-- 開始行は、行頭 (先頭の空白は 0〜3 個まで) のバッククォート 3 個以上、または `~` 3 個以上に続く info string で、その最初の語が `mermaid` のもの。
-- 終了行は、開始行と同じ文字で、開始行以上の個数のもの。
-- 置換結果は、前後を空行にした `<div class="mermaid-svg">` の中の 1 行の SVG。Redoc の markdown が HTML ブロックとして扱い、ラベルに markdown の処理が掛からない。
-- 図ごとに SVG の `idPrefix` を `mermaid-1`、`mermaid-2` のように、1 回の bundle の中の通し番号で振る。
+description を CommonMark として解析 ([mdast-util-from-markdown](https://www.npmjs.com/package/mdast-util-from-markdown)) し、info string の最初の語が `mermaid` のフェンス付きコードブロック (バッククォート 3 個以上、または `~` 3 個以上) を置き換える。
+
+- 引用 (`>`) やリスト項目の中、入れ子のリストの中の図も変換する。
+- 置換結果は `<div class="mermaid-svg">` の中の 1 行の SVG。Redoc の markdown が HTML ブロックとして扱い、ラベルに markdown の処理が掛からない。
+- div の直後は空行にする。引用やリストの中では、その空行にコンテナのプレフィックス (`>` 等) を付け、後続の行が同じ引用や項目に留まるようにする。
+- 図ごとに SVG の `idPrefix` を `mermaid-1`、`mermaid-2` のように、図ごとに一意の番号 (`mermaid-N`) で振る。変換に失敗した図も番号を消費するので、連番とは限らない。
+- 閉じられていないフェンスは、CommonMark のとおり文書の終わりまで 1 つのコードブロックとして扱う。図として不正なら、構文エラーと同じく原文を残して警告する。
 
 ### 置き換えないもの
 
 - mermaid 以外のフェンス。その中に ` ```mermaid ` の行があっても触らない。
 - インラインコード。
-- 閉じられていないフェンス。
-- 引用ブロック内 (`> ` で始まる行) のフェンス。置換せず、stderr に警告を出す。
-- 先頭の空白が 4 字以上のフェンス (入れ子のリスト内等)。置換せず、stderr に警告を出す。
+- インデント付きコードブロック (最上位で先頭の空白が 4 字以上のもの)。警告も出さない。
+
+description は CommonMark として解析するが、Redoc は Markdoc 系のパーサで解釈するので、境界ケースでは解釈がずれうる。
 
 ## 注意
 
 - 見た目は mermaid 本体と異なる。pele 独自のレイアウトで描画する。
 - SVG に `<style>` は無く、色は CSS 変数 `--pele-*` (`--pele-bg`・`--pele-fg`・`--pele-line`・`--pele-surface`・`--pele-border`・`--pele-accent` 等) で変えられる。未指定なら既定の色になる。
-- `idPrefix` が効くのは title とグラデーションの id だけで、ノードの id には効かない。同じ id が図の間で重複しうる。
+- `idPrefix` が効くのは title・グラデーション・`<desc>` (`aria-describedby` の `<prefix>-desc`) の id だけで、ノードの id には効かない。同じ id が図の間で重複しうる。
 - `redocly build-docs` で React の `Invalid DOM property 'viewbox'` という警告が出るが、出力には影響しない。
 
 ### 構文エラー

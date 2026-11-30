@@ -14,6 +14,15 @@ type MdNode = {
   position?: { start: { offset?: number }; end: { offset?: number } };
 };
 
+/**
+ * ダークモード用の配色。pele の SVG は背景を塗らず、色を `var(--pele-*, 明色の既定値)` で決める。
+ * Redoc はダークモードのとき `.redoc` 要素に `dark` class を付けるので、そこで `--pele-*` を暗色に切り替える。
+ * 値の出典: https://pele.run/theming のダークの例。
+ * `--pele-bg` は矢印のラベルの下地になるので、Redoc のページ背景の変数 `--bg-color` に合わせ、無ければ pele の例の値にする。
+ */
+const DARK_CSS =
+  ".dark .mermaid-svg{--pele-bg:var(--bg-color,#100f0f);--pele-fg:#cecdc3;--pele-muted:#878580;--pele-line:#cecdc3;--pele-surface:#1c1b1a;--pele-surface-alt:#282726;--pele-border:#403e3c;--pele-accent:#4385be;--pele-critical:#d14d41}";
+
 type Fence = { start: number; end: number; value: string };
 
 /** mdast の木を辿り、`mermaid` の info string を持つ code ノードを文書順に集める。 */
@@ -53,7 +62,7 @@ const replaceFences = (text: string, convert: (source: string) => string | null)
     if (svg === null) {
       continue;
     }
-    out = `${out.slice(0, start)}<div class="mermaid-svg">${svg}</div>${out.slice(end)}`;
+    out = `${out.slice(0, start)}<div class="mermaid-svg"><style>${DARK_CSS}</style>${svg}</div>${out.slice(end)}`;
   }
   return out;
 };

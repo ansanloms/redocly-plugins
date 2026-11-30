@@ -32,20 +32,14 @@ const collectFences = (node: MdNode, out: Fence[]): void => {
 };
 
 /**
- * 閉じフェンス行のコンテナプレフィックス (引用なら `>`、リストなら空) を返す。
- * 閉じフェンス行の行頭からフェンス文字の直前までの文字列から、末尾の空白を落としたもの。
- */
-const closingPrefix = (text: string, end: number): string => {
-  const lineStart = text.lastIndexOf("\n", end - 1) + 1;
-  const m = /^([ \t>]*)(?:`{3,}|~{3,})[ \t]*$/.exec(text.slice(lineStart, end));
-  return m === null ? "" : m[1]!.replace(/[ \t]+$/, "");
-};
-
-/**
  * description を CommonMark として解析し、mermaid のフェンス付きコードブロックを `convert` の結果で置き換える。
  * `convert` が null を返した図は置換しない。
  */
 const replaceFences = (text: string, convert: (source: string) => string | null): string => {
+  // micromark は BOM を offset に数えないので、BOM を外して解析・差し替えし、結果の先頭に戻す。
+  if (text.startsWith("\uFEFF")) {
+    return `\uFEFF${replaceFences(text.slice(1), convert)}`;
+  }
   const fences: Fence[] = [];
   collectFences(fromMarkdown(text) as MdNode, fences);
   // 通し番号が文書順になるよう、変換は前から行い、差し替えだけ後ろから行う。
@@ -59,15 +53,7 @@ const replaceFences = (text: string, convert: (source: string) => string | null)
     if (svg === null) {
       continue;
     }
-    // HTML ブロックの直後を空行にし、Redoc の markdown が div を HTML ブロックとして扱うようにする。
-    // 空行はコンテナのプレフィックスを付けて、後続行を引用やリスト項目に留める。
-    // 改行は閉じフェンスの直後に合わせる (CRLF の文書に LF を混ぜない)。
-    let tail = out.slice(end);
-    if (tail.length > 0) {
-      const nl = tail.startsWith("\r\n") ? "\r\n" : "\n";
-      tail = `${nl}${closingPrefix(text, end)}${tail}`;
-    }
-    out = `${out.slice(0, start)}<div class="mermaid-svg">${svg}</div>${tail}`;
+    out = `${out.slice(0, start)}<div class="mermaid-svg">${svg}</div>${out.slice(end)}`;
   }
   return out;
 };

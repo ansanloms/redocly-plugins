@@ -14,7 +14,6 @@ description を CommonMark として解析 ([mdast-util-from-markdown](https://w
 
 - 引用 (`>`) やリスト項目の中、入れ子のリストの中の図も変換する。
 - 置換結果は `<div class="mermaid-svg">` の中の 1 行の SVG。Redoc の markdown が HTML ブロックとして扱い、ラベルに markdown の処理が掛からない。
-- div の直後は空行にする。引用やリストの中では、その空行にコンテナのプレフィックス (`>` 等) を付け、後続の行が同じ引用や項目に留まるようにする。
 - 図ごとに SVG の `idPrefix` を `mermaid-1`、`mermaid-2` のように、図ごとに一意の番号 (`mermaid-N`) で振る。変換に失敗した図も番号を消費するので、連番とは限らない。
 - 閉じられていないフェンスは、CommonMark のとおり文書の終わりまで 1 つのコードブロックとして扱う。図として不正なら、構文エラーと同じく原文を残して警告する。
 
@@ -28,9 +27,11 @@ description は CommonMark として解析するが、Redoc は Markdoc 系の�
 
 ## 注意
 
+- 図の直後には空行を置く。置かないと、次の行が HTML ブロックに含まれ、その段落の markdown (強調・リンク等) が効かない。
 - 見た目は mermaid 本体と異なる。pele 独自のレイアウトで描画する。
 - SVG に `<style>` は無く、色は CSS 変数 `--pele-*` (`--pele-bg`・`--pele-fg`・`--pele-line`・`--pele-surface`・`--pele-border`・`--pele-accent` 等) で変えられる。未指定なら既定の色になる。
 - `idPrefix` が効くのは title・グラデーション・`<desc>` (`aria-describedby` の `<prefix>-desc`) の id だけで、ノードの id には効かない。同じ id が図の間で重複しうる。
+- 図の番号は bundle の中で description ごとに振る。複数の operation から参照される component (Schema・Response 等) の description にある図は、Redoc がそれぞれの使用箇所に描画するので、同じ `idPrefix` の id が 1 ページ内で重複しうる。build 時には直せない既知の制約である。
 - `redocly build-docs` で React の `Invalid DOM property 'viewbox'` という警告が出るが、出力には影響しない。
 
 ### 構文エラー
@@ -38,8 +39,10 @@ description は CommonMark として解析するが、Redoc は Markdoc 系の�
 pele が変換に失敗した図 (構文エラー・未対応の図・制限超過) は置換せず、原文のフェンスを残す。stderr に、ノードの位置・code・message を図ごとに 1 件出す。build は止めない。
 
 ```text
-mermaid-svg: 図を SVG に変換できません (位置: /path/to/openapi.yaml#/info/description、code: syntax)。<pele の message>
+mermaid-svg: 図を SVG に変換できません (位置: /path/to/openapi.yaml#/info、code: syntax)。<pele の message>
 ```
+
+位置は、description を持つ YAML のノードの pointer を指す (`#/info`・`#/tags/0` 等)。md を `$ref` している場合も、md のファイル名は出ない。そのノードの `$ref` 先の md を確認する。
 
 `PeleError` 以外の例外は握りつぶさず、そのまま投げる。
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -51,9 +52,9 @@ const captureStderr = async <T>(fn: () => Promise<T>): Promise<{ result: T; stde
   }
 };
 
-test("mermaid フェンスを、後ろが空行の div に入れた 1 行の svg で置き換える", async () => {
+test("mermaid フェンスを、div に入れた 1 行の svg で置き換える", async () => {
   const out = await decorate(`前\n\n${FLOW}\n\n後`);
-  const m = /^前\n\n<div class="mermaid-svg">(<svg[^\n]*<\/svg>)<\/div>\n\n\n後$/.exec(out);
+  const m = /^前\n\n<div class="mermaid-svg">(<svg[^\n]*<\/svg>)<\/div>\n\n後$/.exec(out);
   assert.notEqual(m, null, out);
   assert.ok(!m![1]!.includes("\n"));
   assert.ok(!out.includes("```"));
@@ -188,25 +189,25 @@ components:
   }
 });
 
-test("リスト項目内のフェンスは、div 行が先頭の空白を保ち、後続行は項目に留まる", async () => {
+test("リスト項目内のフェンスは、div 行が先頭の空白を保ち、後続の段落は項目に留まる", async () => {
   const bullet = await decorate(
     "- item\n\n  ```mermaid\n  flowchart LR\n    A --> B\n  ```\n\n  more text\n- item2",
   );
   assert.match(
     bullet,
-    /^- item\n\n {2}<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n\n {2}more text\n- item2$/,
+    /^- item\n\n {2}<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n {2}more text\n- item2$/,
   );
   const ordered = await decorate(
     "1. item\n\n   ```mermaid\n   flowchart LR\n     A --> B\n   ```\n\n   more\n2. item2",
   );
   assert.match(
     ordered,
-    /^1\. item\n\n {3}<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n\n {3}more\n2\. item2$/,
+    /^1\. item\n\n {3}<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n {3}more\n2\. item2$/,
   );
 });
 
-test("引用内のフェンスは置換され、後続行も引用に留まる", async () => {
-  const out = await decorate("> ```mermaid\n> flowchart LR\n>   A --> B\n> ```\n> after\n\n外");
+test("引用内のフェンスは置換され、後続の段落も引用に留まる", async () => {
+  const out = await decorate("> ```mermaid\n> flowchart LR\n>   A --> B\n> ```\n>\n> after\n\n外");
   assert.ok(!out.includes("```"), out);
   const tree = fromMarkdown(out);
   assert.equal(tree.children.length, 2, out);
@@ -222,9 +223,17 @@ test("引用内のフェンスは置換され、後続行も引用に留まる",
   assert.equal(kids[1].children[0].value, "after");
 });
 
-test("4 字以上の入れ子リスト内のフェンスは置換され、後続行も同じ項目に留まる", async () => {
+test("閉じフェンスの直後に空行が無いと、次の行は div と同じ html ノードに含まれる (既知の制約)", async () => {
+  const out = await decorate("```mermaid\nflowchart LR\n  A --> B\n```\nafter");
+  const tree = fromMarkdown(out);
+  assert.equal(tree.children.length, 1, out);
+  assert.equal(tree.children[0]!.type, "html");
+  assert.match((tree.children[0] as any).value, /<\/div>\nafter$/);
+});
+
+test("4 字以上の入れ子リスト内のフェンスは置換され、後続の段落も同じ項目に留まる", async () => {
   const out = await decorate(
-    "1. a\n   - b\n\n     ```mermaid\n     flowchart LR\n       A --> B\n     ```\n     after\n\n外",
+    "1. a\n   - b\n\n     ```mermaid\n     flowchart LR\n       A --> B\n     ```\n\n     after\n\n外",
   );
   assert.ok(!out.includes("```"), out);
   const tree = fromMarkdown(out);
@@ -247,7 +256,7 @@ test("CRLF の description は行末の \\r を除いて変換し、置換後も
   assert.ok(!/[^\r]\n/.test(out), JSON.stringify(out));
   assert.ok(!/\r(?!\n)/.test(out), JSON.stringify(out));
   assert.ok(!/<svg[^>]*>[^]*\r[^]*<\/svg>/.test(out));
-  assert.match(out, /<\/div>\r\n\r\n\r\n後$/);
+  assert.match(out, /<\/div>\r\n\r\n後$/);
 });
 
 test("最上位で 4 字インデントしたフェンスはインデント付きコードブロックなので、置換も警告もしない", async () => {
@@ -315,7 +324,7 @@ test("最上位の先頭空白 1〜3 字のフェンスは置換され、div 行
     );
     assert.match(
       out,
-      new RegExp(`^前\\n\\n {${n}}<div class="mermaid-svg"><svg[^\\n]*</svg></div>\\n\\n\\n後$`),
+      new RegExp(`^前\\n\\n {${n}}<div class="mermaid-svg"><svg[^\\n]*</svg></div>\\n\\n後$`),
       out,
     );
   }
@@ -337,4 +346,26 @@ test("accDescr の複数行は <desc> の中で語が連結しない", async () 
   assert.notEqual(describedBy, null, out);
   assert.match(describedBy![1]!, /^mermaid-\d+-desc$/);
   assert.ok(out.includes(`<desc id="${describedBy![1]}"`), out);
+});
+
+test("BOM 付きの description は BOM を先頭に残し、図の範囲だけを置き換える", async () => {
+  const out = await decorate(`\uFEFF前\n\n${FLOW}\n\n後`);
+  assert.match(out, /^\uFEFF前\n\n<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n後$/, out);
+  assert.ok(!out.includes("```"));
+});
+
+test("BOM 付きの md を $ref した description も、BOM を残して図だけを置き換える", async () => {
+  const fixture = readFileSync(join(root, "test/fixtures/mermaid-svg/desc-bom.md"), "utf8");
+  assert.ok(
+    fixture.startsWith("\uFEFF"),
+    "fixture の BOM が失われた (desc-bom.md の先頭が U+FEFF ではない)",
+  );
+  const doc = await bundleDoc(
+    `openapi: 3.1.0\ninfo: { title: t, version: "1", description: { $ref: ./desc-bom.md } }\npaths: {}\n`,
+  );
+  assert.match(
+    doc.info.description,
+    /^\uFEFF外部 BOM md。\n\n<div class="mermaid-svg"><svg[^\n]*<\/svg><\/div>\n\n後。\n$/,
+    doc.info.description,
+  );
 });

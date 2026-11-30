@@ -1,6 +1,6 @@
 {
   "name": "@ansanloms/redocly-plugins",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Redocly CLI plugin bundling a preprocessor, a decorator and rules",
   "keywords": [
     "decorator",

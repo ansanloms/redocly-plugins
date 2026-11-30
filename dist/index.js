@@ -1,3 +1,4 @@
+import { MermaidSvg } from "./decorators/mermaid-svg.js";
 import { InlineExamples } from "./preprocessors/inline-examples.js";
 import { DescriptionFileNaming } from "./rules/description-file-naming.js";
 import { EnumSchemaNaming } from "./rules/enum-schema-naming.js";
@@ -11,6 +12,9 @@ import { SchemaDescription } from "./rules/schema-description.js";
 import { SchemaFileNaming } from "./rules/schema-file-naming.js";
 export const preprocessors = {
     "inline-examples": InlineExamples,
+};
+export const decorators = {
+    "mermaid-svg": MermaidSvg,
 };
 const toPascalCase = (segment) => segment
     .split(/[^A-Za-z0-9]/)
@@ -36,6 +40,9 @@ export const createPlugin = (options = {}) => () => ({
     id: options.id ?? "ansanloms",
     preprocessors: {
         oas3: preprocessors,
+    },
+    decorators: {
+        oas3: decorators,
     },
     rules: {
         oas3: {

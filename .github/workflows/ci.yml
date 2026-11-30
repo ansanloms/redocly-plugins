@@ -36,7 +36,7 @@ jobs:
             const mod = await import("@ansanloms/redocly-plugins");
             const plugin = mod.default();
             if (plugin.id !== "ansanloms") throw new Error("unexpected id: " + plugin.id);
-            for (const kind of ["preprocessors", "rules"]) {
+            for (const kind of ["preprocessors", "decorators", "rules"]) {
               const entries = Object.entries(plugin[kind].oas3);
               if (entries.length === 0) throw new Error(kind + " is empty");
               for (const [name, value] of entries) {

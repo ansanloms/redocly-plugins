@@ -1,5 +1,6 @@
-import type { Oas3Preprocessor } from "@redocly/openapi-core";
+import type { Oas3Decorator, Oas3Preprocessor } from "@redocly/openapi-core";
 
+import { MermaidSvg } from "./decorators/mermaid-svg.ts";
 import { InlineExamples } from "./preprocessors/inline-examples.ts";
 import { DescriptionFileNaming } from "./rules/description-file-naming.ts";
 import { EnumSchemaNaming } from "./rules/enum-schema-naming.ts";
@@ -16,6 +17,10 @@ export type { ExpectedOperationId } from "./rules/operation-id-naming.ts";
 
 export const preprocessors: Record<string, Oas3Preprocessor> = {
   "inline-examples": InlineExamples,
+};
+
+export const decorators: Record<string, Oas3Decorator> = {
+  "mermaid-svg": MermaidSvg,
 };
 
 const toPascalCase = (segment: string): string =>
@@ -53,6 +58,9 @@ export const createPlugin =
     id: options.id ?? "ansanloms",
     preprocessors: {
       oas3: preprocessors,
+    } as { oas3: Record<string, Oas3Preprocessor> },
+    decorators: {
+      oas3: decorators,
     },
     rules: {
       oas3: {

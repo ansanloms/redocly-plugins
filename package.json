@@ -42,7 +42,7 @@
     "@redocly/openapi-core": "2.82.0",
     "@types/node": "26.6.6",
     "oxfmt": "0.79.0",
-    "oxlint": "1.94.0",
+    "oxlint": "1.95.0",
     "typescript": "7.0.2"
   },
   "peerDependencies": {
